@@ -1,0 +1,30 @@
+# Presentation-only material, not part of the compendium
+R/Figures_for_presentation.qmd
+R/Figures_for_presentation_files/
+output/presentation_objects.rds
+fig/for_ppt/
+
+# fig/ is committed with the compendium. It only holds the figures of the
+# manuscript (main text and supplement); the slide versions are excluded above
+
+# Render intermediates. The rendered .html files are committed, because the
+# repository is also published as a website
+R/Figures_for_presentation.html
+R/*_files/
+R/*.rmarkdown
+R/.vdoc*.r
+
+# Editor, session and system files
+.Rproj.user/
+.Rhistory
+.RData
+.radian_profile
+.vscode/
+.agents/
+.playwright-mcp/
+.DS_Store
+Rplots.pdf
+
+# Working copies
+*.bak
+*.bak_*

@@ -1,0 +1,989 @@
+---
+title: "Unifying heat tolerance across fish life stages"
+subtitle: "Conceptual figures"
+shorttitle: "Zebrafish heat tolerance conceptual figures"
+author:
+  - name: "Patrice Pottier"
+    email: patrice.pottier@bioenv.gu.se
+    affiliations:
+      - ref: gu
+affiliations:
+  - id: gu
+    name: Department of Biological and Environmental Sciences, University of Gothenburg
+    city: Gothenburg
+    country: Sweden
+date: today
+output-file: conceptual_figures
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-location: left
+    number-sections: true
+    theme:
+      dark: darkly
+      light: flatly
+    code-fold: false
+    code-tools: true
+    fig-cap-location: bottom
+    embed-resources: true
+editor_options:
+  chunk_output_type: console
+execute:
+  echo: true
+  warning: false
+  message: false
+  cache: false
+---
+
+```{r setup, include=FALSE}
+# Same chunk defaults as Data_analysis_zebrafish_life_stages.qmd, so the two
+# documents render figures the same way.
+knitr::opts_chunk$set(echo       = TRUE,
+                      cache      = FALSE,
+                      warning    = FALSE,
+                      message    = FALSE,
+                      dpi        = 300,
+                      fig.retina = 1,
+                      out.width  = "100%")
+# Render from the project root so "fig/..." resolves the same way it does when
+# chunks are run interactively.
+knitr::opts_knit$set(root.dir = "..")
+# Only force the native Windows device during non-interactive knitting; see the
+# main analysis document for why radian needs httpgd left alone.
+if (!interactive()) options(device = "windows")
+```
+
+# Purpose
+
+These figures describe the four experiments and the predictions they test. Every curve is drawn from a function with hand-chosen parameters, so no value in this document comes from the data. The fitted estimates live in `Data_analysis_zebrafish_life_stages.qmd`. Axis ticks and tick labels are left off on purpose: the shapes carry the message, and specific values would invite comparison with the fitted results.
+
+Four figures are produced. The first fills a page with eight panels, one row per experiment: the left column shows how the experiment was run and the right column shows the predicted outcome, with an inset in panel f showing how survival curves at each temperature give the median times to death behind a thermal death time (TDT) line. The second shows the equivalences among the metrics: direct fits against converted fits, lethal against sublethal endpoints, and the LT50 and CTmax estimates placed on the TDT lines. The third shows how heat injury accumulates over time in static and ramping assays, following the model of Jørgensen et al. (2021) and the framework of Ørsted et al. (2022). The fourth stacks the third above the second on one page.
+
+# Load packages and themes
+
+```{r load-packages-theme}
+pacman::p_load(
+  tidyverse,
+  patchwork,
+  viridisLite
+)
+
+# Identical to the definitions in Data_analysis_zebrafish_life_stages.qmd.
+# Keep the two documents in sync.
+base_theme <- theme_classic(base_size = 22) +
+  theme(
+    axis.title = element_text(size = 24, face = "bold"),
+    axis.text  = element_text(size = 20),
+    legend.title = element_text(size = 22),
+    legend.text  = element_text(size = 20),
+    plot.title = element_text(size = 26, face = "bold", hjust = 0.5),
+    axis.line = element_line(linewidth = 1),
+    axis.ticks = element_line(linewidth = 1),
+    panel.border = element_rect(colour = "black", fill = NA, linewidth = 2)
+  )
+
+life_stage_labels <- c(
+  young_embryos = "Early embryos",
+  old_embryos   = "Late embryos",
+  larvae        = "Larvae"
+)
+
+life_stage_cols <- c(
+  young_embryos = "#6034A2",
+  old_embryos   = "#A2349A",
+  larvae        = "#51A234"
+)
+
+# Sublethal endpoints take a darker tone of the stage colour, as in the main document.
+sublethal_cols <- c(old_embryos = "#5E1B5A", larvae = "#1B5E20")
+
+# Conceptual panels carry no tick values, and panel titles sit flush left so
+# they read as labels next to the panel tag.
+concept_theme <- base_theme +
+  theme(
+    axis.text  = element_blank(),
+    axis.ticks = element_blank(),
+    plot.title = element_text(size = 20, face = "bold", hjust = 0),
+    legend.title = element_blank(),
+    legend.background = element_blank(),
+    legend.box.background = element_blank(),
+    legend.key = element_blank(),
+    legend.key.width = unit(1.4, "cm")
+  )
+
+# Smaller text and a thinner box for a panel drawn inside another panel.
+inset_theme <- concept_theme +
+  theme(
+    axis.title = element_text(size = 17, face = "bold"),
+    axis.line = element_line(linewidth = 0.7),
+    panel.border = element_rect(colour = "black", fill = NA, linewidth = 1.2),
+    plot.background = element_rect(fill = "white", colour = NA),
+    plot.margin = margin(4, 6, 2, 2)
+  )
+
+# Legend drawn inside the panel. `just` is the point of the legend box placed
+# at (x, y): c(0, 0) anchors its bottom-left corner, c(0.5, 0.5) its centre.
+legend_inside <- function(x, y, just = c(0.5, 0.5)) {
+  theme(legend.position = "inside", legend.position.inside = c(x, y),
+        legend.justification.inside = just)
+}
+
+# Temperature treatments take the plasma palette, trimmed so the palest yellow
+# stays visible on white. Hotter colour means hotter treatment. The same
+# palette colours the ramping rates, where the fastest ramp is the hottest.
+temp_palette <- function(n) viridisLite::plasma(n, begin = 0.1, end = 0.85)
+
+# Colour and fill scales for treatment levels, in factor order.
+treatment_scale <- function(n) {
+  list(scale_colour_manual(values = temp_palette(n)),
+       scale_fill_manual(values = temp_palette(n)))
+}
+
+# Colour scale for a given set of life stages, in the given order.
+stage_colour_scale <- function(stages, cols = life_stage_cols) {
+  scale_colour_manual(values = cols[stages], breaks = stages,
+                      labels = life_stage_labels[stages])
+}
+
+# Treatment levels drawn as points at the end of an exposure line.
+treatment_points <- function(data, mapping, size = 4) {
+  geom_point(data = data, mapping = mapping, shape = 21, colour = "black",
+             size = size, show.legend = FALSE)
+}
+
+# Line weights for Figure 1. That page is reduced further than the other
+# figures when placed on A4, so its lines are heavier to survive the scaling.
+lw_line   <- 3     # predicted curves
+lw_design <- 3.2   # exposure lines and ramps in the design panels
+lw_dash   <- 1.1   # dashed reference lines
+lw_dot    <- 1.5   # dotted curves through the exposure endpoints
+```
+
+# Functions that generate the fake data
+
+Each relationship is a smooth function of temperature or ramping rate. The design panels place their treatments on these functions, so the dotted curves in the design panels pass exactly through the ends of the exposure lines, and the prediction panels draw the same functions over a fine grid.
+
+```{r concept-functions}
+# Development time (Experiment 1): long at cool temperatures, shortest at warm
+# ones, and longest of all near the lethal limit where development stalls.
+dev_time_fun <- function(temp) {
+  60 + 30 * exp(-(temp - 26) / 3) + 50 * exp((temp - 38) / 1.2)
+}
+
+# Hatching rate (Experiment 1): a logistic decline from an upper plateau to
+# zero, flat at zero beyond it. The midpoint `mid` is the LT50 temperature.
+hatch_fun <- function(temp, upper = 0.95, mid = 35.2, scale = 0.45) {
+  upper / (1 + exp((temp - mid) / scale))
+}
+
+# CTmax (Experiment 2): rises steeply with ramping rate, then more gently.
+ctmax_fun <- function(rate, top = 41.2, drop = 3.5, r0 = 0.25) {
+  top - drop * exp(-rate / r0)
+}
+
+# Thermal death time (Experiments 3 and 4): log10 time falls linearly with
+# temperature. `ct_ref` is the temperature at which log10 time equals
+# `log_t_ref`, and `z` is the thermal sensitivity (degrees per decade of time).
+tdt_fun <- function(temp, ct_ref, z = 2.2, log_t_ref = 1.5) {
+  10^(log_t_ref - (temp - ct_ref) / z)
+}
+
+# Inverse of tdt_fun: the temperature at which a given time to death is reached.
+tdt_temp_fun <- function(time, ct_ref, z = 2.2, log_t_ref = 1.5) {
+  ct_ref - z * (log10(time) - log_t_ref)
+}
+
+# Straight TDT segments for a named vector of reference temperatures. Each
+# segment runs from t_range[1] to the smaller of t_range[2] and the temperature
+# at which log10 time falls to log_t_min, so lines stop short of the panel box.
+tdt_segments <- function(ct_ref, z, log_t_ref, t_range, log_t_min, n = 100) {
+  purrr::imap(ct_ref, function(ct, stage) {
+    t_max <- min(t_range[2],
+                 tdt_temp_fun(10^log_t_min, ct_ref = ct, z = z, log_t_ref = log_t_ref))
+    tibble(life_stage = stage,
+           temp = seq(t_range[1], t_max, length.out = n)) %>%
+      mutate(time = tdt_fun(temp, ct_ref = ct, z = z, log_t_ref = log_t_ref))
+  }) %>%
+    purrr::list_rbind() %>%
+    mutate(life_stage = factor(life_stage, levels = names(ct_ref)))
+}
+
+# Position inside a panel as a fraction of its width or height, allowing for
+# the 5% that ggplot adds beyond the limits. Used to place the inset and the
+# legend clear of the lines, and to check that placement.
+panel_frac <- function(value, lim) {
+  pad <- 0.05 * diff(lim)
+  (value - lim[1] + pad) / (diff(lim) + 2 * pad)
+}
+
+# Time to a sublethal endpoint (Experiment 4 design): exponential decline with
+# temperature, so each step up in temperature shortens the exposure by the
+# same factor.
+endpoint_time_fun <- function(temp) 100 * exp(-0.55 * (temp - 38))
+
+# Survival against time at one constant temperature (inset of panel f): a
+# log-logistic decline that crosses 50% at the median time to death `t50`.
+surv_fun <- function(time, t50, k = 5) 1 / (1 + (time / t50)^k)
+
+# Reference temperatures for the lethal TDT lines. Early and late embryos sit
+# close together; larvae sit well to the right.
+tdt_ct_ref <- c(young_embryos = 39.0, old_embryos = 39.7, larvae = 41.9)
+
+# Reference temperatures for the sublethal TDT lines (Experiment 4).
+sub_ct_ref <- c(old_embryos = 39.3, larvae = 41.3)
+
+# Thermal sensitivity shared by panels f and h of Figure 1 and by Figure 3.
+tdt_z <- 2.0
+
+# Plateau CTmax for the two stages assayed by ramping.
+ctmax_top <- c(old_embryos = 41.2, larvae = 42.6)
+
+stage_levels <- names(life_stage_labels)
+ramp_stages  <- c("old_embryos", "larvae")
+```
+
+# Figure 1: experimental designs and predictions
+
+## Experiment 1: chronic exposure (LT50)
+
+Embryos develop at one of six constant temperatures until hatching. Development takes longest at the coolest temperature, shortens as temperature rises, then lengthens again near the lethal limit. Hatching rate follows a logistic decline that reaches zero and stays there. The LT50 is the temperature at which half the upper plateau hatches.
+
+```{r exp1-panels, fig.width=16.5, fig.height=5.85}
+# ---- Design: exposure lines end at the development time for each temperature
+exp1_temps <- seq(26, 38, length.out = 6)
+
+exp1_design <- tibble(temp = exp1_temps) %>%
+  mutate(dev_time = dev_time_fun(temp),
+         temp_f   = factor(temp))
+
+exp1_curve <- tibble(temp = seq(26, 38, length.out = 200)) %>%
+  mutate(dev_time = dev_time_fun(temp))
+
+p_exp1_design <- ggplot() +
+  geom_path(data = exp1_curve, aes(x = dev_time, y = temp),
+            linetype = "dotted", linewidth = lw_dot, colour = "grey30") +
+  geom_segment(data = exp1_design,
+               aes(x = 0, xend = dev_time, y = temp, yend = temp, colour = temp_f),
+               linewidth = lw_design, lineend = "round", show.legend = FALSE) +
+  treatment_points(exp1_design, aes(x = dev_time, y = temp, fill = temp_f)) +
+  treatment_scale(6) +
+  coord_cartesian(xlim = c(0, 122), ylim = c(25, 39)) +
+  labs(x = "Time", y = "Temperature",
+       title = "Experiment 1: chronic exposure (LT50)") +
+  concept_theme
+
+# ---- Prediction: logistic hatching curve with the LT50 crosshair. The curve
+# runs past the last treatment so the flat zero tail is visible.
+exp1_pred <- tibble(temp = seq(26, 39, length.out = 300)) %>%
+  mutate(hatch = hatch_fun(temp))
+
+lt50_temp  <- 35.2
+lt50_hatch <- hatch_fun(lt50_temp)   # half the upper plateau by construction
+early_col  <- life_stage_cols[["young_embryos"]]
+
+p_exp1_pred <- ggplot(exp1_pred, aes(x = temp, y = hatch)) +
+  # Crosshair: horizontal to the y axis, vertical to the x axis, both ending
+  # at the estimate. Segments start outside the panel and are clipped.
+  annotate("segment", x = 0, xend = lt50_temp, y = lt50_hatch, yend = lt50_hatch,
+           linetype = "dashed", linewidth = lw_dash, colour = "black") +
+  annotate("segment", x = lt50_temp, xend = lt50_temp, y = -1, yend = lt50_hatch,
+           linetype = "dashed", linewidth = lw_dash, colour = early_col) +
+  geom_line(colour = early_col, linewidth = lw_line) +
+  # Label sits left of the vertical line, where nothing else is drawn.
+  annotate("text", x = lt50_temp - 0.25, y = 0.07, label = "LT[50]", parse = TRUE,
+           hjust = 1, size = 9, colour = early_col) +
+  coord_cartesian(xlim = c(25.5, 39.5), ylim = c(0, 1)) +
+  labs(x = "Temperature", y = "Hatching rate") +
+  concept_theme
+
+print(p_exp1_design + p_exp1_pred)
+```
+
+## Experiment 2: ramping assays (CTmax)
+
+Late embryos and larvae warm from a common start at one of four ramping rates until they reach their endpoint. The temperature at that moment is the CTmax. Each rate doubles the previous one, which spreads the ramps across the panel, and the CTmax they reach follows the predicted curve: a large gain from the slowest ramp to the next, then smaller gains. Larvae are predicted to sit above late embryos at every rate.
+
+```{r exp2-panels, fig.width=16.5, fig.height=5.85}
+# ---- Design: four ramps from a shared start, each ending at its CTmax, with
+# a dashed line back to the temperature axis. Doubling rates spread the ramps
+# evenly in angle; the fastest two end close together and the slowest well
+# below, as on the prediction curve.
+exp2_rates <- c(0.12, 0.25, 0.5, 1)
+ramp_start <- 30
+
+exp2_design <- tibble(rate = exp2_rates) %>%
+  mutate(ctmax  = ctmax_fun(rate),
+         t_end  = (ctmax - ramp_start) / rate,
+         rate_f = factor(rate))
+
+p_exp2_design <- ggplot(exp2_design) +
+  geom_segment(aes(x = -10, xend = t_end, y = ctmax, yend = ctmax, colour = rate_f),
+               linetype = "dashed", linewidth = lw_dash, show.legend = FALSE) +
+  geom_segment(aes(x = 0, xend = t_end, y = ramp_start, yend = ctmax, colour = rate_f),
+               linewidth = lw_design, lineend = "round", show.legend = FALSE) +
+  treatment_points(exp2_design, aes(x = t_end, y = ctmax, fill = rate_f)) +
+  annotate("text", x = max(exp2_design$t_end) + 1.5, y = min(exp2_design$ctmax),
+           label = "CTmax", hjust = 0, size = 7) +
+  treatment_scale(4) +
+  coord_cartesian(xlim = c(0, 86), ylim = c(29.6, 41.8)) +
+  labs(x = "Time", y = "Temperature",
+       title = "Experiment 2: ramping assays (CTmax)") +
+  concept_theme
+
+# ---- Prediction: CTmax rises with ramping rate; larvae above late embryos.
+# Limits hug the two curves so they fill the panel.
+exp2_pred <- expand_grid(life_stage = ramp_stages,
+                         rate = seq(0.02, 1, length.out = 300)) %>%
+  mutate(ctmax = ctmax_fun(rate, top = ctmax_top[life_stage]),
+         life_stage = factor(life_stage, levels = ramp_stages))
+
+p_exp2_pred <- ggplot(exp2_pred, aes(x = rate, y = ctmax, colour = life_stage)) +
+  geom_line(linewidth = lw_line) +
+  stage_colour_scale(ramp_stages) +
+  coord_cartesian(xlim = c(0, 1), ylim = c(37.7, 42.8)) +
+  labs(x = "Ramping rate", y = "CTmax") +
+  concept_theme +
+  legend_inside(0.72, 0.15)
+
+print(p_exp2_design + p_exp2_pred)
+```
+
+## Experiment 3: lethal static assays (TDT)
+
+Embryos and larvae are held at one of five constant temperatures for one of four durations, the same four durations at every temperature, and survival is scored afterwards. Median time to death falls log-linearly with temperature. The three life stages are predicted to share one slope, with early embryos least tolerant, late embryos slightly more, and larvae well above both.
+
+```{r exp3-panels, fig.width=16.5, fig.height=5.85}
+# ---- Design: at each temperature, four exposures of increasing length.
+# The four lines of one temperature are spread slightly around it so they do
+# not overprint; the shortest exposure sits on top.
+exp3_temps     <- seq(37, 43, length.out = 5)
+exp3_durations <- c(1, 2, 4, 8)
+exp3_offsets   <- c(0.36, 0.12, -0.12, -0.36)
+
+exp3_design <- expand_grid(temp = exp3_temps, duration = exp3_durations) %>%
+  mutate(offset = exp3_offsets[match(duration, exp3_durations)],
+         y      = temp + offset,
+         temp_f = factor(temp))
+
+p_exp3_design <- ggplot(exp3_design) +
+  geom_segment(aes(x = 0, xend = duration, y = y, yend = y, colour = temp_f),
+               linewidth = 2.4, lineend = "round", show.legend = FALSE) +
+  treatment_points(exp3_design, aes(x = duration, y = y, fill = temp_f), size = 2.8) +
+  treatment_scale(5) +
+  coord_cartesian(xlim = c(0, 8.8), ylim = c(36.2, 43.8)) +
+  labs(x = "Time", y = "Temperature",
+       title = "Experiment 3: lethal static assays (TDT)") +
+  concept_theme
+
+# ---- Prediction: parallel log-linear TDT lines for the three stages. All
+# three span the same temperature range, so the y range is opened wide enough
+# for the larvae line to pass under the inset in the top-right corner and the
+# early-embryo line to pass over the legend in the bottom-left corner.
+exp3_xlim      <- c(36.3, 43.7)
+exp3_ylim_log  <- c(-1.8, 5.2)
+exp3_log_t_ref <- 0.76
+exp3_line_range <- c(36.6, 43.4)
+
+exp3_pred <- tdt_segments(tdt_ct_ref, z = tdt_z, log_t_ref = exp3_log_t_ref,
+                          t_range = exp3_line_range, log_t_min = -1.7)
+
+p_exp3_pred <- ggplot(exp3_pred, aes(x = temp, y = time, colour = life_stage)) +
+  geom_line(linewidth = lw_line) +
+  stage_colour_scale(stage_levels) +
+  scale_y_log10() +
+  coord_cartesian(xlim = exp3_xlim, ylim = 10^exp3_ylim_log) +
+  labs(x = "Temperature", y = "Median time to death\n(log scale)") +
+  concept_theme
+
+print(p_exp3_design + (p_exp3_pred + legend_inside(0.74, 0.85)))
+```
+
+## Experiment 4: sublethal static assays (TDT)
+
+Late embryos and larvae are held at one of four constant temperatures and watched until each reaches a sublethal endpoint. The hotter the temperature, the sooner the endpoint, and each step up in temperature shortens the exposure by the same factor. As in Experiment 3, time to endpoint falls log-linearly with temperature, with the same slope, and larvae are predicted to sit well above late embryos.
+
+```{r exp4-panels, fig.width=16.5, fig.height=5.85}
+# ---- Design: staircase of exposures, each ending at its endpoint, with a
+# dashed drop to the time axis and a dotted curve through the endpoints
+exp4_temps <- seq(38, 42.5, length.out = 4)
+
+exp4_design <- tibble(temp = exp4_temps) %>%
+  mutate(t_end  = endpoint_time_fun(temp),
+         temp_f = factor(temp))
+
+exp4_curve <- tibble(temp = seq(38, 42.5, length.out = 200)) %>%
+  mutate(t_end = endpoint_time_fun(temp))
+
+p_exp4_design <- ggplot(exp4_design) +
+  geom_path(data = exp4_curve, aes(x = t_end, y = temp),
+            linetype = "dotted", linewidth = lw_dot, colour = "grey30") +
+  geom_segment(aes(x = t_end, xend = t_end, y = 0, yend = temp, colour = temp_f),
+               linetype = "dashed", linewidth = lw_dash, show.legend = FALSE) +
+  geom_segment(aes(x = 0, xend = t_end, y = temp, yend = temp, colour = temp_f),
+               linewidth = lw_design, lineend = "round", show.legend = FALSE) +
+  treatment_points(exp4_design, aes(x = t_end, y = temp, fill = temp_f)) +
+  annotate("text", x = min(exp4_design$t_end) + 3, y = max(exp4_design$temp),
+           label = "Endpoint", hjust = 0, size = 7) +
+  treatment_scale(4) +
+  coord_cartesian(xlim = c(0, 110), ylim = c(37.2, 43.3)) +
+  labs(x = "Time", y = "Temperature",
+       title = "Experiment 4: sublethal static assays (TDT)") +
+  concept_theme
+
+# ---- Prediction: parallel log-linear lines in the sublethal colours, with the
+# same slope as panel f; larvae above late embryos. The y range keeps the same
+# degrees-per-decade ratio as panel f, so the lines look parallel across the
+# two panels as well as being parallel in the model.
+exp4_xlim     <- c(37.3, 43.2)
+exp4_ylim_log <- c(-2.0, 3.6)
+
+exp4_pred <- tdt_segments(sub_ct_ref, z = tdt_z, log_t_ref = 1.0,
+                          t_range = c(37.8, 42.7), log_t_min = -0.85)
+
+p_exp4_pred <- ggplot(exp4_pred, aes(x = temp, y = time, colour = life_stage)) +
+  geom_line(linewidth = lw_line) +
+  stage_colour_scale(ramp_stages, cols = sublethal_cols) +
+  scale_y_log10() +
+  coord_cartesian(xlim = exp4_xlim, ylim = 10^exp4_ylim_log) +
+  labs(x = "Temperature", y = "Median time to endpoint\n(log scale)") +
+  concept_theme +
+  legend_inside(0.74, 0.85)
+
+print(p_exp4_design + p_exp4_pred)
+```
+
+## Survival-curve inset for panel f
+
+The inset shows survival against time at each of the five assay temperatures for late embryos. Survival crosses 50% sooner at hotter temperatures. The time at which each curve crosses the 50% line is that temperature's median time to death, and the late-embryo TDT line behind the inset passes through those five times. The inset fills the top-right corner above the larvae line, and the legend sits in the bottom-left corner below the early-embryo line; the checks at the end of the document verify both clearances.
+
+```{r exp3-inset, fig.width=8.25, fig.height=5.85}
+inset_stage <- "old_embryos"
+
+inset_t50 <- tibble(temp = exp3_temps) %>%
+  mutate(t50    = tdt_fun(temp, ct_ref = tdt_ct_ref[[inset_stage]],
+                          z = tdt_z, log_t_ref = exp3_log_t_ref),
+         temp_f = factor(temp))
+
+inset_curves <- expand_grid(temp = exp3_temps,
+                            log_time = seq(-2.5, 4.5, length.out = 300)) %>%
+  mutate(time   = 10^log_time,
+         t50    = tdt_fun(temp, ct_ref = tdt_ct_ref[[inset_stage]],
+                          z = tdt_z, log_t_ref = exp3_log_t_ref),
+         surv   = surv_fun(time, t50),
+         temp_f = factor(temp))
+
+inset_xlim_log <- range(log10(inset_t50$t50)) + c(-1.0, 1.0)
+
+p_surv_inset <- ggplot() +
+  # 50% survival line, ending at the last crossing; dashed drops from each
+  # crossing to the time axis.
+  annotate("segment", x = 1e-4, xend = max(inset_t50$t50), y = 0.5, yend = 0.5,
+           linetype = "dashed", linewidth = 0.9, colour = "black") +
+  geom_segment(data = inset_t50,
+               aes(x = t50, xend = t50, y = 0, yend = 0.5, colour = temp_f),
+               linetype = "dashed", linewidth = 0.9, show.legend = FALSE) +
+  geom_line(data = inset_curves, aes(x = time, y = surv, colour = temp_f),
+            linewidth = 1.8, show.legend = FALSE) +
+  treatment_points(inset_t50, aes(x = t50, y = 0.5, fill = temp_f), size = 3.5) +
+  annotate("text", x = 10^(inset_xlim_log[1] + 0.1), y = 0.65, label = "50%",
+           hjust = 0, size = 5) +
+  treatment_scale(5) +
+  scale_x_log10() +
+  coord_cartesian(xlim = 10^inset_xlim_log, ylim = c(0, 1)) +
+  labs(x = "Time (log scale)", y = "Survival") +
+  inset_theme
+
+# Inset box and legend corner as fractions of the panel f area.
+inset_box  <- c(left = 0.48, bottom = 0.55, right = 0.985, top = 0.985)
+legend_box <- c(left = 0.02, bottom = 0.02, right = 0.37, top = 0.24)
+
+panel_tags <- paste0(letters[1:8], ".")
+
+# The tag goes on before the inset turns the panel into a patchwork.
+p_exp3_pred_inset <- p_exp3_pred +
+  labs(tag = panel_tags[6]) +
+  theme(legend.text = element_text(size = 18),
+        legend.key.width = unit(1, "cm")) +
+  legend_inside(legend_box[["left"]], legend_box[["bottom"]], just = c(0, 0)) +
+  patchwork::inset_element(p_surv_inset,
+                           left = inset_box[["left"]], bottom = inset_box[["bottom"]],
+                           right = inset_box[["right"]], top = inset_box[["top"]],
+                           ignore_tag = TRUE)
+
+print(p_exp3_pred_inset)
+```
+
+## Assemble the page
+
+Eight panels in two columns, saved at twice A4 width. The page is taller than A4 in proportion, so each panel box is only a little wider than high, and it leaves side margins when reduced to fit an A4 page.
+
+```{r concept-figure-a4, fig.width=16.5, fig.height=26.5}
+# Tags are set by hand rather than with plot_annotation(tag_levels), because
+# patchwork skips the tag of a panel that carries an inset and shifts every
+# later tag. Panel f already carries its tag and arrives as a patchwork, so it
+# is left alone.
+concept_panels <- list(p_exp1_design, p_exp1_pred,
+                       p_exp2_design, p_exp2_pred,
+                       p_exp3_design, p_exp3_pred_inset,
+                       p_exp4_design, p_exp4_pred)
+concept_panels <- purrr::map2(concept_panels, panel_tags, function(p, tag) {
+  if (inherits(p, "patchwork")) p else p + labs(tag = tag)
+})
+
+p_conceptual <- patchwork::wrap_plots(concept_panels, ncol = 2, byrow = TRUE) &
+  theme(plot.tag = element_text(size = 26))
+
+print(p_conceptual)
+
+ggsave(file = "fig/conceptual_design_predictions.png", plot = p_conceptual,
+       width = 16.5, height = 26.5, dpi = 500)
+```
+
+# Figure 2: equivalences among metrics
+
+Panel a compares CTmax against ramping rate as fitted directly to the ramping data (solid) and as converted from the sublethal TDT parameters (dashed). Panel b makes the reverse comparison on the sublethal TDT lines, since the CTmax endpoint is the sublethal one. Panel c overlays the lethal and sublethal TDT lines of late embryos and larvae: the two endpoints of one stage sit close together and share a slope, and larvae sit well above late embryos. Panel d places the LT50 on the extrapolated early-embryo TDT line and the CTmax of late embryos and larvae on their own lines: both reach death after a comparable time, but at different temperatures. Each panel is titled with the experiments it draws on.
+
+```{r equivalence-panels, fig.width=14, fig.height=12}
+method_levels <- c("Direct fit", "Converted")
+method_lines  <- c(`Direct fit` = "solid", Converted = "dashed")
+
+# Colour keys show the stage as a solid line; linetype keys show the method.
+method_guides <- guides(
+  colour   = guide_legend(order = 1, override.aes = list(linetype = "solid")),
+  linetype = guide_legend(order = 2)
+)
+
+# ---- a. CTmax against ramping rate: direct fit versus converted
+eq_ctmax <- expand_grid(life_stage = ramp_stages, method = method_levels,
+                        rate = seq(0.02, 1, length.out = 300)) %>%
+  mutate(ctmax = if_else(method == "Direct fit",
+                         ctmax_fun(rate, top = ctmax_top[life_stage]),
+                         ctmax_fun(rate, top = ctmax_top[life_stage] + 0.15,
+                                   drop = 3.9, r0 = 0.22)),
+         life_stage = factor(life_stage, levels = ramp_stages),
+         method     = factor(method, levels = method_levels))
+
+p_eq_ctmax <- ggplot(eq_ctmax,
+                     aes(x = rate, y = ctmax, colour = life_stage, linetype = method)) +
+  geom_line(linewidth = 2) +
+  stage_colour_scale(ramp_stages) +
+  scale_linetype_manual(values = method_lines) +
+  method_guides +
+  coord_cartesian(xlim = c(0, 1), ylim = c(37, 43.5)) +
+  labs(x = "Ramping rate", y = "CTmax", title = "Experiments 2 + 4") +
+  concept_theme +
+  legend_inside(0.72, 0.22)
+
+# ---- b. Sublethal TDT lines: direct fit versus converted from the ramping data
+eq_tdt <- expand_grid(life_stage = ramp_stages, method = method_levels,
+                      temp = seq(37, 44, length.out = 100)) %>%
+  mutate(time = if_else(method == "Direct fit",
+                        tdt_fun(temp, ct_ref = tdt_ct_ref[life_stage]),
+                        tdt_fun(temp, ct_ref = tdt_ct_ref[life_stage] + 0.12, z = 2.4)),
+         life_stage = factor(life_stage, levels = ramp_stages),
+         method     = factor(method, levels = method_levels))
+
+p_eq_tdt <- ggplot(eq_tdt,
+                   aes(x = temp, y = time, colour = life_stage, linetype = method)) +
+  geom_line(linewidth = 2) +
+  stage_colour_scale(ramp_stages) +
+  scale_linetype_manual(values = method_lines) +
+  method_guides +
+  scale_y_log10() +
+  coord_cartesian(xlim = c(37, 44), ylim = 10^c(-0.4, 3.4)) +
+  labs(x = "Temperature", y = "Median time to endpoint\n(log scale)",
+       title = "Experiments 2 + 4") +
+  concept_theme +
+  legend_inside(0.26, 0.2)
+
+# ---- c. Lethal and sublethal TDT lines, late embryos and larvae. The
+# sublethal line of a stage sits a little to the left of its lethal line;
+# larvae sit well to the right of late embryos. Slopes are steeper than in
+# b and d, lines stop short of the box, and the top of the panel stays free
+# for the legend.
+endpoint_levels <- c("Lethal", "Sublethal")
+sublethal_shift <- 0.6   # degrees the sublethal line sits left of the lethal one
+ls_z            <- 1.8
+ls_ct_ref       <- c(old_embryos = 39.2, larvae = 42.4)
+
+ls_keys <- c("old_embryos.Lethal", "old_embryos.Sublethal",
+             "larvae.Lethal", "larvae.Sublethal")
+ls_cols <- c(
+  old_embryos.Lethal    = unname(life_stage_cols[["old_embryos"]]),
+  old_embryos.Sublethal = unname(sublethal_cols[["old_embryos"]]),
+  larvae.Lethal         = unname(life_stage_cols[["larvae"]]),
+  larvae.Sublethal      = unname(sublethal_cols[["larvae"]])
+)
+ls_labels <- c(
+  old_embryos.Lethal    = "Late embryos (lethal)",
+  old_embryos.Sublethal = "Late embryos (sublethal)",
+  larvae.Lethal         = "Larvae (lethal)",
+  larvae.Sublethal      = "Larvae (sublethal)"
+)
+
+eq_ls <- expand_grid(life_stage = ramp_stages, endpoint = endpoint_levels,
+                     temp = seq(37.3, 43.7, length.out = 100)) %>%
+  mutate(ct_ref = ls_ct_ref[life_stage] -
+           if_else(endpoint == "Sublethal", sublethal_shift, 0),
+         time   = tdt_fun(temp, ct_ref = ct_ref, z = ls_z),
+         key    = factor(paste(life_stage, endpoint, sep = "."), levels = ls_keys))
+
+p_eq_ls <- ggplot(eq_ls, aes(x = temp, y = time, colour = key)) +
+  geom_line(linewidth = 2) +
+  scale_colour_manual(values = ls_cols, labels = ls_labels) +
+  scale_y_log10() +
+  coord_cartesian(xlim = c(37, 44), ylim = 10^c(-1.6, 5.8)) +
+  labs(x = "Temperature", y = "Median time to endpoint\n(log scale)",
+       title = "Experiments 3 + 4") +
+  concept_theme +
+  theme(legend.text = element_text(size = 18)) +
+  legend_inside(0.63, 0.86)
+
+# ---- d. Lethal TDT lines for all stages, with the LT50 extrapolation and
+# the CTmax crosshairs
+d_xlim       <- c(36, 44)
+d_ylim       <- 10^c(-0.8, 3.1)
+measured_min <- 38   # solid where static assays were run, dashed below it
+
+eq_lethal <- expand_grid(life_stage = stage_levels,
+                         temp = seq(measured_min, 44, length.out = 100)) %>%
+  mutate(time = tdt_fun(temp, ct_ref = tdt_ct_ref[life_stage]),
+         life_stage = factor(life_stage, levels = stage_levels))
+
+# The early-embryo line extrapolates down to the lowest temperature shown,
+# where the LT50 lands.
+lt50_x <- d_xlim[1]
+early_extrap <- tibble(temp = seq(lt50_x, measured_min, length.out = 50)) %>%
+  mutate(time = tdt_fun(temp, ct_ref = tdt_ct_ref[["young_embryos"]]))
+lt50_point <- tibble(temp = lt50_x,
+                     time = tdt_fun(lt50_x, ct_ref = tdt_ct_ref[["young_embryos"]]))
+
+# CTmax reached after a near-identical time in both stages, so it lands at a
+# higher temperature in larvae.
+ctmax_time <- c(old_embryos = 10^1.06, larvae = 10^1.0)
+ctmax_points <- tibble(life_stage = names(ctmax_time), time = unname(ctmax_time)) %>%
+  mutate(temp = tdt_temp_fun(time, ct_ref = tdt_ct_ref[life_stage]),
+         life_stage = factor(life_stage, levels = stage_levels))
+
+p_eq_lethal <- ggplot() +
+  geom_segment(data = ctmax_points,
+               aes(x = 30, xend = temp, y = time, yend = time, colour = life_stage),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_segment(data = ctmax_points,
+               aes(x = temp, xend = temp, y = 1e-3, yend = time, colour = life_stage),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_line(data = early_extrap, aes(x = temp, y = time),
+            colour = life_stage_cols[["young_embryos"]],
+            linetype = "dashed", linewidth = 1.2) +
+  geom_line(data = eq_lethal, aes(x = temp, y = time, colour = life_stage),
+            linewidth = 2) +
+  geom_point(data = lt50_point, aes(x = temp, y = time),
+             shape = 21, colour = "black", fill = "white", size = 5, stroke = 1.5) +
+  geom_point(data = ctmax_points, aes(x = temp, y = time, fill = life_stage),
+             shape = 21, colour = "black", size = 5, stroke = 1.2, show.legend = FALSE) +
+  # LT50 label just right of and above its point, above the dashed extrapolation.
+  annotate("text", x = lt50_x + 0.2, y = 10^2.98, label = "LT[50]", parse = TRUE,
+           hjust = 0, size = 7) +
+  # CTmax labels just above the temperature axis, left of their vertical lines.
+  geom_text(data = ctmax_points,
+            aes(x = temp - 0.12, y = 10^-0.74, label = "CTmax", colour = life_stage),
+            hjust = 1, size = 7, show.legend = FALSE) +
+  stage_colour_scale(stage_levels) +
+  scale_fill_manual(values = life_stage_cols) +
+  scale_y_log10() +
+  coord_cartesian(xlim = d_xlim, ylim = d_ylim) +
+  labs(x = "Temperature", y = "Median time to death\n(log scale)",
+       title = "Experiments 1 + 2 + 3") +
+  concept_theme +
+  legend_inside(0.76, 0.86)
+
+p_equivalence <- patchwork::wrap_plots(p_eq_ctmax, p_eq_tdt, p_eq_ls, p_eq_lethal,
+                                       ncol = 2, byrow = TRUE) +
+  patchwork::plot_annotation(tag_levels = "a", tag_suffix = ".") &
+  theme(plot.tag = element_text(size = 26))
+
+print(p_equivalence)
+```
+
+# Figure 3: injury accumulation in static and ramping assays
+
+This figure follows the heat-injury model of Jørgensen et al. (2021) and the framework of Ørsted et al. (2022), laid out as in their conceptual figures. Heat injury accumulates at a rate set by the current temperature, and the animal fails when accumulated injury reaches 100%. The rate at a given temperature is the reciprocal of the time to failure at that temperature, so it is the TDT line turned upside down. Accumulated injury is therefore the area under the rate curve, and that area is the same at every endpoint.
+
+The left column shows three static assays and the right column three ramping assays, each column on one time axis. Panels a and b show the temperature profiles, ending at the endpoint or the CTmax. Panels c and d show the injury rate against time: constant in a static assay, so the injury is a rectangle, and rising exponentially in a ramp, so most of the injury accumulates in the final minutes. The shaded areas are equal within each panel. The grey dashed baseline, labelled T~crit~, marks the critical temperature below which no injury accumulates. The rate landscape shares the thermal sensitivity of the TDT lines in Figure 1.
+
+```{r injury-panels, fig.width=14, fig.height=12}
+# ---- Model. Injury rate is 1 / time to failure from the TDT line, so it rises
+# exponentially with temperature. Injury is the integral of the rate over
+# time, and the endpoint comes when it reaches 1 (100%).
+inj_ct_ref    <- 40
+inj_log_t_ref <- 1.5
+
+injury_rate_fun <- function(temp) {
+  1 / tdt_fun(temp, ct_ref = inj_ct_ref, z = tdt_z, log_t_ref = inj_log_t_ref)
+}
+
+# ---- Static assays: three constant temperatures. The rate is constant, so
+# the injury is a rectangle, and every rectangle has area 1.
+static_temps <- c(39.75, 40.5, 41.25)
+
+inj_static <- tibble(temp = static_temps) %>%
+  mutate(rate   = injury_rate_fun(temp),
+         t_end  = 1 / rate,
+         temp_f = factor(temp))
+
+# ---- Ramping assays: three rates from a shared start. The rate rises
+# exponentially with time, its integral has a closed form, and CTmax is the
+# temperature at which the integral reaches 1.
+ramp_start_inj <- 38
+ramp_rates_inj <- c(0.1, 0.2, 0.4)
+
+ramp_rate_end <- function(r) injury_rate_fun(ramp_start_inj) + r * log(10) / tdt_z
+ramp_ctmax_time <- function(r) {
+  (tdt_z * (log10(ramp_rate_end(r)) + inj_log_t_ref) -
+     (ramp_start_inj - inj_ct_ref)) / r
+}
+ramp_injury_fun <- function(time, r) {
+  (tdt_z / (r * log(10))) *
+    (injury_rate_fun(ramp_start_inj + r * time) - injury_rate_fun(ramp_start_inj))
+}
+
+inj_ramp <- tibble(ramp = ramp_rates_inj) %>%
+  mutate(t_end  = ramp_ctmax_time(ramp),
+         ctmax  = ramp_start_inj + ramp * t_end,
+         k_end  = ramp_rate_end(ramp),
+         ramp_f = factor(ramp))
+
+ramp_curves <- inj_ramp %>%
+  purrr::pmap(function(ramp, t_end, ramp_f, ...) {
+    tibble(ramp_f = ramp_f, time = seq(0, t_end, length.out = 200)) %>%
+      mutate(temp = ramp_start_inj + ramp * time,
+             rate = injury_rate_fun(temp))
+  }) %>%
+  purrr::list_rbind()
+
+# Shared time axis within each column; shared temperature axis across the
+# top row. Limits hug the drawn objects.
+static_xlim <- c(0, max(inj_static$t_end) * 1.06)
+ramp_xlim   <- c(0, max(inj_ramp$t_end) * 1.06)
+temp_ylim   <- c(37.5, 42.9)
+rate_ylim   <- function(rate_max) c(-0.09, 1.05) * rate_max
+
+# Baseline for the rate panels: no injury accumulates below the critical
+# temperature, drawn as a grey dashed line at zero rate and labelled beneath
+# it, where no rectangle or curve can reach.
+tc_baseline <- function(x_right) {
+  list(
+    annotate("segment", x = -10, xend = 1000, y = 0, yend = 0,
+             linetype = "dashed", linewidth = 0.8, colour = "grey40"),
+    annotate("text", x = x_right, y = 0, label = "italic(T)[crit]", parse = TRUE,
+             hjust = 1, vjust = 1.4, size = 6.5, colour = "grey30")
+  )
+}
+
+# ---- a. Static assays: temperature against time, each exposure ending at
+# its endpoint with a dashed drop to the time axis
+p_inj_a <- ggplot(inj_static) +
+  geom_segment(aes(x = t_end, xend = t_end, y = 0, yend = temp, colour = temp_f),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_segment(aes(x = 0, xend = t_end, y = temp, yend = temp, colour = temp_f),
+               linewidth = 2.5, lineend = "round", show.legend = FALSE) +
+  treatment_points(inj_static, aes(x = t_end, y = temp, fill = temp_f)) +
+  treatment_scale(3) +
+  coord_cartesian(xlim = static_xlim, ylim = temp_ylim) +
+  labs(x = "Time", y = "Temperature", title = "Static assays") +
+  concept_theme
+
+# ---- b. Ramping assays: temperature against time, each ramp ending at its
+# CTmax with dashed lines to both axes
+p_inj_b <- ggplot(inj_ramp) +
+  geom_segment(aes(x = -10, xend = t_end, y = ctmax, yend = ctmax, colour = ramp_f),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_segment(aes(x = t_end, xend = t_end, y = 0, yend = ctmax, colour = ramp_f),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_segment(aes(x = 0, xend = t_end, y = ramp_start_inj, yend = ctmax,
+                   colour = ramp_f),
+               linewidth = 2.5, lineend = "round", show.legend = FALSE) +
+  treatment_points(inj_ramp, aes(x = t_end, y = ctmax, fill = ramp_f)) +
+  treatment_scale(3) +
+  coord_cartesian(xlim = ramp_xlim, ylim = temp_ylim) +
+  labs(x = "Time", y = "Temperature", title = "Ramping assays") +
+  concept_theme
+
+# ---- c. Static assays: constant rate, injury as a rectangle of area 1
+p_inj_c <- ggplot(inj_static) +
+  tc_baseline(static_xlim[2]) +
+  geom_rect(aes(xmin = 0, xmax = t_end, ymin = 0, ymax = rate, fill = temp_f),
+            alpha = 0.35, show.legend = FALSE) +
+  geom_segment(aes(x = t_end, xend = t_end, y = 0, yend = rate, colour = temp_f),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_segment(aes(x = 0, xend = t_end, y = rate, yend = rate, colour = temp_f),
+               linewidth = 2.5, lineend = "round", show.legend = FALSE) +
+  treatment_points(inj_static, aes(x = t_end, y = rate, fill = temp_f)) +
+  treatment_scale(3) +
+  coord_cartesian(xlim = static_xlim, ylim = rate_ylim(max(inj_static$rate))) +
+  labs(x = "Time", y = "Injury accumulation rate") +
+  concept_theme
+
+# ---- d. Ramping assays: rate rises exponentially, injury as the area under
+# the curve, again 1 at CTmax
+p_inj_d <- ggplot() +
+  tc_baseline(ramp_xlim[2]) +
+  geom_ribbon(data = ramp_curves,
+              aes(x = time, ymin = 0, ymax = rate, fill = ramp_f),
+              alpha = 0.35, show.legend = FALSE) +
+  geom_segment(data = inj_ramp,
+               aes(x = t_end, xend = t_end, y = 0, yend = k_end, colour = ramp_f),
+               linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_line(data = ramp_curves, aes(x = time, y = rate, colour = ramp_f),
+            linewidth = 2.5, show.legend = FALSE) +
+  treatment_points(inj_ramp, aes(x = t_end, y = k_end, fill = ramp_f)) +
+  treatment_scale(3) +
+  coord_cartesian(xlim = ramp_xlim, ylim = rate_ylim(max(inj_ramp$k_end))) +
+  labs(x = "Time", y = "Injury accumulation rate") +
+  concept_theme
+
+p_injury <- patchwork::wrap_plots(p_inj_a, p_inj_b, p_inj_c, p_inj_d,
+                                  ncol = 2, byrow = TRUE) +
+  patchwork::plot_annotation(tag_levels = "a", tag_suffix = ".") &
+  theme(plot.tag = element_text(size = 26))
+
+print(p_injury)
+```
+
+# Figure 4: injury accumulation and equivalences on one page
+
+The four injury panels sit above the four equivalence panels, in one column pair, so the model of injury accumulation leads into the predictions it supports. Panels keep the same size as in their own figures.
+
+```{r injury-equivalence-combined, fig.width=14, fig.height=24}
+p_combined <- patchwork::wrap_plots(
+  p_inj_a, p_inj_b,
+  p_inj_c, p_inj_d,
+  p_eq_ctmax, p_eq_tdt,
+  p_eq_ls, p_eq_lethal,
+  ncol = 2, byrow = TRUE
+) +
+  patchwork::plot_annotation(tag_levels = "a", tag_suffix = ".") &
+  theme(plot.tag = element_text(size = 26))
+
+print(p_combined)
+```
+
+# Checks
+
+Small runnable tests that the fake data have the shapes the figures claim, and that the inset and legend in panel f sit clear of the lines. Each `stopifnot()` halts the render if a later edit breaks a shape.
+
+```{r concept-checks}
+# Experiment 1: development time is asymmetric. The warmest treatment takes
+# longest, and the minimum lies inside the treatment range.
+stopifnot(which.max(exp1_design$dev_time) == nrow(exp1_design))
+stopifnot(which.min(exp1_design$dev_time) > 1,
+          which.min(exp1_design$dev_time) < nrow(exp1_design))
+# The LT50 crosshair sits at half the upper plateau, and the curve is within
+# 1% of zero over the last degree drawn.
+stopifnot(isTRUE(all.equal(lt50_hatch, 0.95 / 2)))
+stopifnot(all(hatch_fun(seq(38, 39, by = 0.1)) / 0.95 < 0.01))
+
+# Experiment 2: CTmax rises with ramping rate and the increments shrink, in
+# the prediction curve and between successive ramps of the design alike.
+ct_seq <- ctmax_fun(seq(0.05, 1, by = 0.05))
+stopifnot(all(diff(ct_seq) > 0), all(diff(diff(ct_seq)) < 0))
+stopifnot(all(diff(exp2_design$ctmax) > 0), all(diff(diff(exp2_design$ctmax)) < 0))
+# Each ramp ends exactly where the ramp line reaches its CTmax.
+stopifnot(isTRUE(all.equal(ramp_start + exp2_design$rate * exp2_design$t_end,
+                           exp2_design$ctmax)))
+# Larvae sit above late embryos at every rate.
+stopifnot(all(ctmax_fun(exp2_pred$rate, top = ctmax_top[["larvae"]]) >
+              ctmax_fun(exp2_pred$rate, top = ctmax_top[["old_embryos"]])))
+
+# Experiment 3: the same four durations at every temperature, and parallel
+# TDT lines (one log10 slope for all stages) that stay inside the panel box.
+stopifnot(all(table(exp3_design$temp) == length(exp3_durations)))
+tdt_slopes <- exp3_pred %>%
+  group_by(life_stage) %>%
+  summarise(slope = coef(lm(log10(time) ~ temp))[[2]], .groups = "drop")
+stopifnot(diff(range(tdt_slopes$slope)) < 1e-8)
+stopifnot(isTRUE(all.equal(tdt_slopes$slope[1], -1 / tdt_z)))
+stopifnot(min(exp3_pred$temp) > exp3_xlim[1], max(exp3_pred$temp) < exp3_xlim[2],
+          min(log10(exp3_pred$time)) > exp3_ylim_log[1],
+          max(log10(exp3_pred$time)) < exp3_ylim_log[2])
+# Every stage's line starts and stops at the same temperatures.
+exp3_spans <- exp3_pred %>%
+  group_by(life_stage) %>%
+  summarise(lo = min(temp), hi = max(temp), .groups = "drop")
+stopifnot(all(exp3_spans$lo == exp3_line_range[1]),
+          all(exp3_spans$hi == exp3_line_range[2]))
+# The inset's median times to death lie on the late-embryo line, and each
+# survival curve crosses 50% there.
+stopifnot(isTRUE(all.equal(
+  unname(inset_t50$t50),
+  unname(tdt_fun(exp3_temps, ct_ref = tdt_ct_ref[[inset_stage]],
+                 z = tdt_z, log_t_ref = exp3_log_t_ref)))))
+stopifnot(isTRUE(all.equal(surv_fun(inset_t50$t50, inset_t50$t50), rep(0.5, 5))))
+# Panel f layout: the larvae line passes below the inset's bottom-left corner,
+# and the early-embryo line passes above the legend's top-right corner.
+frac_to_temp <- function(f) {
+  pad <- 0.05 * diff(exp3_xlim)
+  exp3_xlim[1] - pad + f * (diff(exp3_xlim) + 2 * pad)
+}
+larvae_at_inset <- panel_frac(
+  log10(tdt_fun(frac_to_temp(inset_box[["left"]]), ct_ref = tdt_ct_ref[["larvae"]],
+                z = tdt_z, log_t_ref = exp3_log_t_ref)), exp3_ylim_log)
+early_at_legend <- panel_frac(
+  log10(tdt_fun(frac_to_temp(legend_box[["right"]]), ct_ref = tdt_ct_ref[["young_embryos"]],
+                z = tdt_z, log_t_ref = exp3_log_t_ref)), exp3_ylim_log)
+stopifnot(larvae_at_inset < inset_box[["bottom"]] - 0.03)
+stopifnot(early_at_legend > legend_box[["top"]] + 0.03)
+
+# Experiment 4: time to endpoint falls with temperature by a constant factor,
+# the predicted lines share the slope of panel f, and they stay inside the box.
+end_ratios <- exp4_design$t_end[-1] / exp4_design$t_end[-nrow(exp4_design)]
+stopifnot(all(end_ratios < 1), diff(range(end_ratios)) < 1e-8)
+sub_slopes <- exp4_pred %>%
+  group_by(life_stage) %>%
+  summarise(slope = coef(lm(log10(time) ~ temp))[[2]], .groups = "drop")
+stopifnot(isTRUE(all.equal(sub_slopes$slope, rep(-1 / tdt_z, 2))))
+stopifnot(min(exp4_pred$temp) > exp4_xlim[1], max(exp4_pred$temp) < exp4_xlim[2],
+          min(log10(exp4_pred$time)) > exp4_ylim_log[1],
+          max(log10(exp4_pred$time)) < exp4_ylim_log[2])
+# Panels f and h show the same degrees per decade, to within 1%, so equal
+# model slopes also look equal on the page.
+stopifnot(abs(diff(exp4_xlim) / diff(exp4_ylim_log) /
+              (diff(exp3_xlim) / diff(exp3_ylim_log)) - 1) < 0.01)
+
+# Figure 2c: sublethal lines share the lethal slope and sit to the left, and
+# the two endpoints of a stage sit closer together than the two stages.
+stopifnot(all(eq_ls$ct_ref[eq_ls$endpoint == "Sublethal"] <
+              eq_ls$ct_ref[eq_ls$endpoint == "Lethal"]))
+stopifnot(sublethal_shift < ls_ct_ref[["larvae"]] - ls_ct_ref[["old_embryos"]])
+
+# Figure 2d: the LT50 lands on the lowest temperature shown and on the
+# extrapolated early-embryo line; each CTmax lies on its stage's line, and
+# larvae land at the higher temperature.
+stopifnot(lt50_point$temp == d_xlim[1])
+stopifnot(isTRUE(all.equal(
+  lt50_point$time, tdt_fun(lt50_x, ct_ref = tdt_ct_ref[["young_embryos"]]))))
+stopifnot(isTRUE(all.equal(
+  unname(tdt_fun(ctmax_points$temp,
+                 ct_ref = tdt_ct_ref[as.character(ctmax_points$life_stage)])),
+  ctmax_points$time)))
+stopifnot(ctmax_points$temp[ctmax_points$life_stage == "larvae"] >
+          ctmax_points$temp[ctmax_points$life_stage == "old_embryos"])
+
+# Figure 3: every shaded area is exactly 100% injury. Static rectangles have
+# area 1 by construction; each ramp's closed-form injury is 1 at CTmax and
+# agrees with numerical integration of its rate curve. Hotter static
+# temperatures fail sooner, and faster ramps reach a higher CTmax sooner.
+stopifnot(isTRUE(all.equal(inj_static$rate * inj_static$t_end, rep(1, 3))))
+stopifnot(all(diff(inj_static$t_end) < 0))
+for (i in seq_len(nrow(inj_ramp))) {
+  r      <- inj_ramp$ramp[i]
+  t_grid <- seq(0, inj_ramp$t_end[i], length.out = 20001)
+  k_grid <- injury_rate_fun(ramp_start_inj + r * t_grid)
+  numeric_injury <- sum(diff(t_grid) * (head(k_grid, -1) + tail(k_grid, -1)) / 2)
+  stopifnot(isTRUE(all.equal(ramp_injury_fun(inj_ramp$t_end[i], r), 1)))
+  stopifnot(abs(numeric_injury - 1) < 1e-4)
+  stopifnot(isTRUE(all.equal(injury_rate_fun(inj_ramp$ctmax[i]), inj_ramp$k_end[i])))
+}
+stopifnot(all(diff(inj_ramp$ctmax) > 0), all(diff(inj_ramp$t_end) < 0))
+```
