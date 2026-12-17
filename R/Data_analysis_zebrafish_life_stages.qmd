@@ -7959,7 +7959,7 @@ p_exp1_top <- ggplot() +
            fontface = "bold", colour = lt50_hr_col) +
   scale_x_continuous(breaks = seq(30, 40, by = 2)) +
   scale_y_continuous(
-    name = "Hatching rate",
+    name = "Survival to hatching",
     sec.axis = sec_axis(~ (. - h_rng[1]) / diff(h_rng) * diff(t_rng) + t_rng[1],
                         name = "Time to 50% hatching (h)")) +
   coord_cartesian(xlim = c(30, 40), ylim = c(0, 1)) +
